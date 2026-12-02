@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.1] - 2026-12-02
+
+### Fixed
+
+- The reCAPTCHA v2 checkbox and v2 invisible widgets were never drawn in a
+  storefront form rendered through Knockout: the widget was rendered into the
+  captcha container itself, whose `data-bind` attribute reCAPTCHA reads as its
+  own `bind` option, and `grecaptcha.render()` failed with "The bind parameter
+  must be an element or id". With no widget there was no token, so every
+  submission of a protected form was refused. Widgets are now drawn into an
+  empty child of the container.
+
 ## [3.6.0] - 2026-11-19
 
 ### Added

@@ -25,6 +25,7 @@ define([
     'use strict';
 
     const SUBMIT_DISABLED_CLASS = 'hryvinskyi-captcha-disabled-submit';
+    const WIDGET_HOST_CLASS = 'hryvinskyi-invisible-captcha-widget';
 
     return function (captchaId, tokenManager, strategy, scriptLoader, config) {
         config = config || {};
@@ -415,7 +416,7 @@ define([
                 strategy.ready().then(function () {
                     // Visible / explicit widgets need an actual render.
                     if (strategy.requiresRender) {
-                        const widgetId = strategy.render($container[0], {
+                        const widgetId = strategy.render(self.getWidgetHost($container), {
                             onToken: function (token) {
                                 tokenManager.setToken(token);
                                 tokenManager.updateTokenInput($container, token);
@@ -457,6 +458,24 @@ define([
                         self.finishActivation($form, formState, formId);
                     }
                 });
+            },
+
+            /**
+             * The element a provider draws its widget into: an empty child of the captcha container.
+             *
+             * Providers read their render options from the `data-*` attributes of the element they draw into,
+             * and the container carries the page's own (Knockout's `data-bind`, which reCAPTCHA reads as its
+             * `bind` option and rejects). The child carries none, so only the options passed in the render
+             * call apply.
+             */
+            getWidgetHost: function ($container) {
+                const $existing = $container.children('.' + WIDGET_HOST_CLASS);
+
+                if ($existing.length) {
+                    return $existing[0];
+                }
+
+                return $('<div></div>').addClass(WIDGET_HOST_CLASS).appendTo($container)[0];
             },
 
             /**
