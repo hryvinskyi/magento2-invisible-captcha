@@ -18,19 +18,21 @@ use Magento\Framework\App\RequestInterface;
  * country lookup, the address sent with the token verification and the debug
  * log, so all of them see the same address.
  *
- * The module's own implementation reads forwarding headers that the client
- * writes itself whenever the shop is reached without a proxy that overwrites
- * them. A module that knows the shop's proxies replaces or decorates this
- * contract through a di.xml preference.
+ * The module's own implementation gives the store's visitor address
+ * (hryvinskyi/magento2-client-address): the one request header the store names
+ * as set by its proxy, else the address Magento resolves. A module that knows
+ * the shop's proxies replaces or decorates this contract through a di.xml
+ * preference.
  *
  * @api
  */
 interface ClientIpResolverInterface
 {
     /**
-     * Best-effort client IP for the current request. The module's own
-     * implementation reads, in priority order, CF-Connecting-IP, X-Real-IP,
-     * the left-most X-Forwarded-For entry and REMOTE_ADDR.
+     * Client IP of the current request
+     *
+     * The module's own implementation gives the store's visitor address and
+     * reads no forwarding header itself.
      *
      * @return string Empty when no address can be determined
      */

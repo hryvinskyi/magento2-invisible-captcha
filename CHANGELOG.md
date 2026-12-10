@@ -5,6 +5,53 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] - 2026-12-10
+
+### Upgrade note
+
+**A store behind a proxy, a load balancer or a content delivery network sets
+the Visitor Address Header in the same deploy as this version.** Before 3.7.0
+the module read the client IP from forwarding headers itself; from 3.7.0 it
+reads no forwarding header. Without the setting, the client IP is the address
+Magento resolves, which can differ from the one this module read before:
+*Excluded IPs* can stop matching, the country lookup can find another country,
+and a visitor can still choose the address through `X-Forwarded-For`.
+
+1. Find the header your proxy **sets** on every request to the visitor's
+   address, for example `X-Real-IP`. A header the proxy only passes on is no
+   good: the visitor writes it.
+2. Name it under *Stores → Configuration → General → Web → Visitor Address →
+   Visitor Address Header* (default scope), or
+   `bin/magento config:set web/client_address/trusted_header X-Real-IP`.
+3. Check *Excluded IPs* and the country rules against the addresses the store
+   now sees.
+
+A store reached without a proxy leaves the setting empty.
+
+### Changed
+
+- **The client IP is the store's visitor address.** `Model\Http\ClientIpResolver`
+  no longer reads `CF-Connecting-IP`, `X-Real-IP` or the left-most
+  `X-Forwarded-For` entry, which a visitor writes whenever no proxy overwrites
+  them; it answers with `hryvinskyi/magento2-client-address`
+  (`ClientAddressInterface::current()`): the one header the store names under
+  *Stores → Configuration → General → Web → Visitor Address* while it holds
+  exactly one address, else the address Magento resolves. *Excluded IPs*, the
+  `client_ip` rule field, the country lookup and the challenge page's token
+  verification see that address. A store behind a proxy names the header its
+  proxy sets, or a visitor still chooses the address through `X-Forwarded-For`.
+- The address sent with the token verification of a protected form
+  (`Observer\FormVerify`) and of a REST or GraphQL request
+  (`Model\Webapi\TokenValidator`) comes from `Api\Http\ClientIpResolverInterface`
+  instead of Magento's remote address, so every check of the module sees one
+  address, and a module that replaces the resolver changes it for these too.
+- `ClientIpResolverInterface::resolveFrom()` reads only `REMOTE_ADDR` of a
+  request other than the current one (the rule tester's simulated request).
+
+### Added
+
+- Requires `hryvinskyi/magento2-client-address` `^1.1`.
+
 ## [3.6.1] - 2026-12-02
 
 ### Fixed

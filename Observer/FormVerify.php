@@ -9,12 +9,12 @@ declare(strict_types=1);
 namespace Hryvinskyi\InvisibleCaptcha\Observer;
 
 use Hryvinskyi\InvisibleCaptcha\Api\CaptchaInterface;
+use Hryvinskyi\InvisibleCaptcha\Api\Http\ClientIpResolverInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Provider\ProviderPoolInterface;
 use Magento\Framework\App\Action\AbstractAction;
 use Magento\Framework\App\Request\Http as HttpRequest;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
-use Magento\Framework\HTTP\PhpEnvironment\RemoteAddress;
 
 /**
  * Provider-agnostic form verification observer. One DI virtualType per protected
@@ -26,13 +26,13 @@ class FormVerify implements ObserverInterface
 {
     /**
      * @param ProviderPoolInterface $providerPool
-     * @param RemoteAddress $remoteAddress
+     * @param ClientIpResolverInterface $clientIpResolver The client IP sent with the token
      * @param HttpRequest $request
      * @param CaptchaInterface $provider Per-form captcha descriptor.
      */
     public function __construct(
         private readonly ProviderPoolInterface $providerPool,
-        private readonly RemoteAddress $remoteAddress,
+        private readonly ClientIpResolverInterface $clientIpResolver,
         private readonly HttpRequest $request,
         private readonly CaptchaInterface $provider
     ) {
@@ -53,9 +53,10 @@ class FormVerify implements ObserverInterface
 
         $captchaProvider = $this->providerPool->getActive();
 
+        $clientIp = $this->clientIpResolver->resolve();
         $request = $captchaProvider->createVerificationRequest()
             ->setResponse((string)$this->provider->getToken())
-            ->setRemoteIp($this->remoteAddress->getRemoteAddress() ?: null);
+            ->setRemoteIp($clientIp !== '' ? $clientIp : null);
 
         if ($captchaProvider->supportsAction() && $this->provider->getAction() !== null) {
             $request->setExpectedAction($this->provider->getAction());

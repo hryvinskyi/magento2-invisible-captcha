@@ -16,6 +16,7 @@
 - [Configuration](#configuration)
   - [Geolocation & country rules](#geolocation--country-rules)
 - [Migrating from Magento's native reCAPTCHA](#migrating-from-magentos-native-recaptcha)
+- [Upgrading to 3.7: the visitor address header](#upgrading-to-37-the-visitor-address-header)
 - [Upgrading from v2.x / TurnstileProtection](#upgrading-from-v2x--turnstileprotection)
 - [CLI reference](#cli-reference)
 - [Extending the module](#extending-the-module)
@@ -43,13 +44,16 @@
 
 ```bash
 composer require hryvinskyi/magento2-invisible-captcha
-bin/magento module:enable Hryvinskyi_InvisibleCaptcha
+bin/magento module:enable Hryvinskyi_ClientAddress Hryvinskyi_InvisibleCaptcha
 bin/magento setup:upgrade
 bin/magento setup:di:compile
 bin/magento setup:static-content:deploy
 ```
 
-**Dependencies:** `hryvinskyi/magento2-theme-assets`, `hryvinskyi/magento2-configuration-fields`, `symfony/http-client` + PSR-7/17/18.
+> [!IMPORTANT]
+> **Behind a proxy?** Name the header your proxy sets to the visitor's address (for example `X-Real-IP`) under *Stores → Configuration → General → Web → Visitor Address → Visitor Address Header* in the same deploy. Without it the client IP is the address Magento resolves, which a visitor can choose through `X-Forwarded-For`. See [Upgrading to 3.7](#upgrading-to-37-the-visitor-address-header).
+
+**Dependencies:** `hryvinskyi/magento2-theme-assets`, `hryvinskyi/magento2-configuration-fields`, `hryvinskyi/magento2-client-address`, `symfony/http-client` + PSR-7/17/18.
 
 Then configure under *Stores → Configuration → Hryvinskyi → Invisible Captcha & Bot Protection*: pick the active provider, enter its credentials, and enable the forms you want protected.
 
@@ -107,7 +111,7 @@ Requests matching a Cloudflare-style rule expression (field / operator / value r
 - Verified visitors get pages without the script: the full page cache already keeps them apart through the `CAPTCHA_VERIFIED` HTTP-context key.
 - The provider's script is loaded on every page an unverified visitor opens; account for it in your cookie-consent setup if the provider's script needs consent there.
 
-**Excluded IPs / Excluded User Agents** — out of the box both are taken at the client's word: anyone can write `Googlebot` into a User-Agent, and the client IP is read from `CF-Connecting-IP`, `X-Real-IP`, the left-most `X-Forwarded-For` entry, then `REMOTE_ADDR`. The exemption and the address are contracts (`Api\CrawlerExemptionInterface`, `Api\Http\ClientIpResolverInterface`), so a module that can verify crawler claims and knows the shop's proxies replaces them — [`hryvinskyi/magento2-invisible-captcha-bot-verification`](https://github.com/hryvinskyi/magento2-invisible-captcha-bot-verification) does this with `hryvinskyi/magento2-bot-verification`: a request claiming Googlebot from outside Google's published addresses is challenged, and the IP is read past your trusted proxies.
+**Excluded IPs / Excluded User Agents** — anyone can write `Googlebot` into a User-Agent, so out of the box the User-Agent is taken at the client's word. The client IP is the store's visitor address from `hryvinskyi/magento2-client-address`: the one header the store names under *Stores → Configuration → General → Web → Visitor Address* while it holds exactly one address, else the address Magento resolves. Magento resolves the left-most `X-Forwarded-For` entry, which the visitor writes, so a store behind a proxy names the header that proxy sets (see that module's README). The same address is sent with every token verification of a form, a REST or GraphQL request and the challenge page. The exemption and the address are contracts (`Api\CrawlerExemptionInterface`, `Api\Http\ClientIpResolverInterface`), so a module that can verify crawler claims and knows the shop's proxies replaces them — [`hryvinskyi/magento2-invisible-captcha-bot-verification`](https://github.com/hryvinskyi/magento2-invisible-captcha-bot-verification) does this with `hryvinskyi/magento2-bot-verification`: a request claiming Googlebot from outside Google's published addresses is challenged, and the IP is read past your trusted proxies.
 
 **Excluded Paths** — a hard bypass list of robots.txt-style path patterns that are never challenged whatever the rules say. It is pre-filled with Magento's background endpoints (customer sections, minicart, add-to-cart, compare, review/newsletter posts, search suggest, private-content rendering), so a broad rule can't break the storefront.
 
@@ -190,6 +194,18 @@ Because the hand-over disables the native reCAPTCHA at config level, physically 
 > [!CAUTION]
 > Other installed code may compile against the reCAPTCHA API modules — notably the bundled PayPal Braintree module implements `Magento\ReCaptchaWebapiApi\Api\WebapiValidationConfigProviderInterface`, so removing all 25 packages breaks `setup:di:compile` on standard installs. On such stores prefer the config-level disable above.
 
+## Upgrading to 3.7: the visitor address header
+
+Up to 3.6 the module read the client IP from forwarding headers itself. From 3.7 it reads none: the client IP is the store's visitor address from `hryvinskyi/magento2-client-address`. That is the header the store names as set by its proxy while it holds exactly one address, else the address Magento resolves.
+
+A store behind a proxy, a load balancer or a content delivery network that upgrades without naming the header gets a different client IP. *Excluded IPs* can stop matching, the country lookup can find another country, and a visitor can choose the address through `X-Forwarded-For`. In the same deploy as the upgrade:
+
+1. Find the header your proxy **sets** on every request to the visitor's address, for example `X-Real-IP`. A header the proxy only passes on gives the visitor the same choice as `X-Forwarded-For`.
+2. Name it under *Stores → Configuration → General → Web → Visitor Address → Visitor Address Header* (default scope), or run `bin/magento config:set web/client_address/trusted_header X-Real-IP`.
+3. Check *Excluded IPs* and the country rules against the addresses the store now sees.
+
+A store reached without a proxy leaves the setting empty.
+
 ## Upgrading from v2.x / TurnstileProtection
 
 Run `setup:upgrade`. The data patch `MigrateLegacyCaptchaConfig` copies your old `hryvinskyi_invisible_captcha/*` (reCAPTCHA v3) **and** `hryvinskyi_turnstile/*` settings into the new tree (encrypting the legacy plaintext v3 secret). The standalone `Hryvinskyi_TurnstileProtection` module is removed — disable it after upgrading.
@@ -233,5 +249,5 @@ bin/magento hryvinskyi:invisible-captcha:migrate-recaptcha [--dry-run] [--force]
 | `Api\SilentVerificationInterface` + `silentModes` (di.xml) | Background verification on unprotected pages — add a provider code with its mode (`widget` / `score`) |
 | `Api\Tester\CrawlerExemptionSimulatorInterface` | The rule tester's counterpart of the crawler exemption — decides a simulated User-Agent + IP and adds notes under the result |
 | `Api\CrawlerExemptionInterface` | Decide which requests skip the route challenge as trusted crawlers (default: the *Excluded User Agents* substrings) — replace or decorate it via a `di.xml` preference |
-| `Api\Http\ClientIpResolverInterface` | The client IP every consumer sees: *Excluded IPs*, the `client_ip` rule field, the country lookup, the token verification and the debug log (default: forwarding headers) |
+| `Api\Http\ClientIpResolverInterface` | The client IP every consumer sees: *Excluded IPs*, the `client_ip` rule field, the country lookup, the token verification and the debug log (default: the store's visitor address from `hryvinskyi/magento2-client-address`) |
 | `script_attributes` on the `hryvinskyi.invisible_captcha.ajax.config` block (layout XML) | Extra attributes on the AJAX fallback's configuration block and script tag — for a store whose response is rewritten after rendering (scripts moved to the footer, delayed or merged), the attributes that keep both tags in the head and in order |

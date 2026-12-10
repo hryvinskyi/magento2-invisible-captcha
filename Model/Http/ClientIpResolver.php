@@ -8,26 +8,34 @@ declare(strict_types=1);
 
 namespace Hryvinskyi\InvisibleCaptcha\Model\Http;
 
+use Hryvinskyi\ClientAddress\Api\ClientAddressInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Http\ClientIpResolverInterface;
 use Magento\Framework\App\RequestInterface;
+use Magento\Framework\HTTP\PhpEnvironment\Request as HttpRequest;
 
+/**
+ * The client IP route protection and form verification judge a request by
+ *
+ * The current request has the store's visitor address: the value of the one header the store names as set by its
+ * proxy, else the address Magento resolves. No forwarding header is read here, because a visitor writes any header
+ * that no proxy in front of the store overwrites.
+ *
+ * A request built elsewhere, such as the rule tester's simulated one, has the connecting address it was built with.
+ */
 class ClientIpResolver implements ClientIpResolverInterface
 {
     /**
-     * Server headers checked when resolving the client IP, in priority order.
+     * The server value that holds the address a request was received from
      */
-    private const CLIENT_IP_HEADERS = [
-        'HTTP_CF_CONNECTING_IP',
-        'HTTP_X_REAL_IP',
-        'HTTP_X_FORWARDED_FOR',
-        'REMOTE_ADDR',
-    ];
+    private const CONNECTING_ADDRESS = 'REMOTE_ADDR';
 
     /**
-     * @param RequestInterface $request
+     * @param RequestInterface $request The current request
+     * @param ClientAddressInterface $clientAddress The store's visitor address of the current request
      */
     public function __construct(
-        private readonly RequestInterface $request
+        private readonly RequestInterface $request,
+        private readonly ClientAddressInterface $clientAddress
     ) {
     }
 
@@ -36,7 +44,7 @@ class ClientIpResolver implements ClientIpResolverInterface
      */
     public function resolve(): string
     {
-        return $this->resolveFrom($this->request);
+        return $this->clientAddress->current();
     }
 
     /**
@@ -44,22 +52,11 @@ class ClientIpResolver implements ClientIpResolverInterface
      */
     public function resolveFrom(RequestInterface $request): string
     {
-        foreach (self::CLIENT_IP_HEADERS as $header) {
-            $value = $request->getServer($header);
-            if (empty($value)) {
-                continue;
-            }
-
-            $ip = (string)$value;
-            if (str_contains($ip, ',')) {
-                $ip = trim(explode(',', $ip)[0]);
-            }
-
-            if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                return $ip;
-            }
+        if ($request === $this->request) {
+            return $this->resolve();
         }
+        $address = $request instanceof HttpRequest ? $request->getServer(self::CONNECTING_ADDRESS) : null;
 
-        return '';
+        return is_string($address) && filter_var($address, FILTER_VALIDATE_IP) !== false ? $address : '';
     }
 }

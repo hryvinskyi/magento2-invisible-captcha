@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Hryvinskyi\InvisibleCaptcha\Test\Unit\Observer;
 
 use Hryvinskyi\InvisibleCaptcha\Api\CaptchaInterface;
+use Hryvinskyi\InvisibleCaptcha\Api\Http\ClientIpResolverInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Provider\ProviderInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Provider\ProviderPoolInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Strategy\FailureStrategyInterface;
@@ -20,7 +21,6 @@ use Magento\Framework\App\Action\AbstractAction;
 use Magento\Framework\App\Request\Http as HttpRequest;
 use Magento\Framework\App\ResponseInterface;
 use Magento\Framework\Event\Observer;
-use Magento\Framework\HTTP\PhpEnvironment\RemoteAddress;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -29,24 +29,25 @@ class FormVerifyTest extends TestCase
 {
     /** @var ProviderPoolInterface&MockObject */
     private ProviderPoolInterface $providerPool;
-    /** @var RemoteAddress&MockObject */
-    private RemoteAddress $remoteAddress;
+    /** @var ClientIpResolverInterface&MockObject */
+    private ClientIpResolverInterface $clientIpResolver;
     /** @var HttpRequest&MockObject */
     private HttpRequest $request;
     /** @var CaptchaInterface&MockObject */
     private CaptchaInterface $provider;
+    /** @var FormVerify */
     private FormVerify $observer;
 
     protected function setUp(): void
     {
         $this->providerPool = $this->createMock(ProviderPoolInterface::class);
-        $this->remoteAddress = $this->createMock(RemoteAddress::class);
+        $this->clientIpResolver = $this->createMock(ClientIpResolverInterface::class);
         $this->request = $this->createMock(HttpRequest::class);
         $this->provider = $this->createMock(CaptchaInterface::class);
 
         $this->observer = new FormVerify(
             $this->providerPool,
-            $this->remoteAddress,
+            $this->clientIpResolver,
             $this->request,
             $this->provider
         );
@@ -74,6 +75,9 @@ class FormVerifyTest extends TestCase
         $this->observer->execute($this->createMock(Observer::class));
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
     public static function getMethodProvider(): array
     {
         return [
@@ -91,7 +95,7 @@ class FormVerifyTest extends TestCase
         $this->provider->method('isEnabled')->willReturn(true);
         $this->request->method('getMethod')->willReturn('POST');
         $this->provider->method('getToken')->willReturn('token-abc');
-        $this->remoteAddress->method('getRemoteAddress')->willReturn('203.0.113.10');
+        $this->clientIpResolver->method('resolve')->willReturn('203.0.113.10');
         $this->providerPool->method('getActive')->willReturn($activeProvider);
 
         // v2-style provider: no action, no score.
@@ -119,12 +123,12 @@ class FormVerifyTest extends TestCase
         $this->provider->method('isEnabled')->willReturn(true);
         $this->request->method('getMethod')->willReturn('POST');
         $this->provider->method('getToken')->willReturn('token-abc');
-        $this->remoteAddress->method('getRemoteAddress')->willReturn(false);
+        $this->clientIpResolver->method('resolve')->willReturn('');
         $this->providerPool->method('getActive')->willReturn($activeProvider);
         $activeProvider->method('supportsAction')->willReturn(false);
         $activeProvider->method('isScoreBased')->willReturn(false);
 
-        // Remote IP resolves to null when RemoteAddress returns false.
+        // An unknown client IP is sent as none.
         $verRequest->method('setResponse')->willReturnSelf();
         $verRequest->expects($this->once())->method('setRemoteIp')->with(null)->willReturnSelf();
 
@@ -152,7 +156,7 @@ class FormVerifyTest extends TestCase
         $this->provider->method('isEnabled')->willReturn(true);
         $this->request->method('getMethod')->willReturn('POST');
         $this->provider->method('getToken')->willReturn(null);
-        $this->remoteAddress->method('getRemoteAddress')->willReturn('');
+        $this->clientIpResolver->method('resolve')->willReturn('');
         $this->providerPool->method('getActive')->willReturn($activeProvider);
         $activeProvider->method('supportsAction')->willReturn(false);
         $activeProvider->method('isScoreBased')->willReturn(false);
@@ -181,7 +185,7 @@ class FormVerifyTest extends TestCase
         $this->provider->method('getToken')->willReturn('token-abc');
         $this->provider->method('getAction')->willReturn('login');
         $this->provider->method('getScoreThreshold')->willReturn(0.7);
-        $this->remoteAddress->method('getRemoteAddress')->willReturn('198.51.100.7');
+        $this->clientIpResolver->method('resolve')->willReturn('198.51.100.7');
         $this->providerPool->method('getActive')->willReturn($activeProvider);
 
         $activeProvider->method('supportsAction')->willReturn(true);
@@ -206,7 +210,7 @@ class FormVerifyTest extends TestCase
         // Provider supports the features but the per-form descriptor opts out.
         $this->provider->method('getAction')->willReturn(null);
         $this->provider->method('getScoreThreshold')->willReturn(null);
-        $this->remoteAddress->method('getRemoteAddress')->willReturn('198.51.100.7');
+        $this->clientIpResolver->method('resolve')->willReturn('198.51.100.7');
         $this->providerPool->method('getActive')->willReturn($activeProvider);
 
         $activeProvider->method('supportsAction')->willReturn(true);

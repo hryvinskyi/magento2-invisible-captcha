@@ -9,8 +9,8 @@ declare(strict_types=1);
 namespace Hryvinskyi\InvisibleCaptcha\Model\Webapi;
 
 use Hryvinskyi\InvisibleCaptcha\Api\ConfigInterface;
+use Hryvinskyi\InvisibleCaptcha\Api\Http\ClientIpResolverInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Provider\ProviderPoolInterface;
-use Magento\Framework\HTTP\PhpEnvironment\RemoteAddress;
 
 /**
  * Validates a captcha token submitted with a WebAPI/GraphQL request, using the
@@ -22,18 +22,21 @@ class TokenValidator
     /**
      * @param ProviderPoolInterface $providerPool
      * @param ConfigInterface $config
-     * @param RemoteAddress $remoteAddress
+     * @param ClientIpResolverInterface $clientIpResolver The client IP sent with the token
      */
     public function __construct(
         private readonly ProviderPoolInterface $providerPool,
         private readonly ConfigInterface $config,
-        private readonly RemoteAddress $remoteAddress
+        private readonly ClientIpResolverInterface $clientIpResolver
     ) {
     }
 
     /**
+     * Whether the active provider accepts the token submitted for a form
+     *
      * @param string $formKey Captcha form key (see ConfigInterface::FORM_*).
      * @param string $token Token submitted by the client.
+     * @return bool
      */
     public function isValid(string $formKey, string $token): bool
     {
@@ -43,9 +46,10 @@ class TokenValidator
 
         $provider = $this->providerPool->getActive();
 
+        $clientIp = $this->clientIpResolver->resolve();
         $request = $provider->createVerificationRequest()
             ->setResponse($token)
-            ->setRemoteIp($this->remoteAddress->getRemoteAddress() ?: null);
+            ->setRemoteIp($clientIp !== '' ? $clientIp : null);
 
         if ($provider->supportsAction()) {
             $request->setExpectedAction($formKey);

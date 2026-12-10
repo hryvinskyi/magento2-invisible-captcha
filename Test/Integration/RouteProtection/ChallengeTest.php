@@ -81,8 +81,6 @@ class ChallengeTest extends RouteGateTestCase
 
         $clientIp = '198.51.100.24';
         $server = $this->serverParameters();
-        $server->set('HTTP_CF_CONNECTING_IP', '');
-        $server->set('HTTP_X_REAL_IP', '');
         $server->set('HTTP_X_FORWARDED_FOR', '');
         $server->set('REMOTE_ADDR', $clientIp);
 

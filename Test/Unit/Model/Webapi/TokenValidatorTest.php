@@ -9,13 +9,13 @@ declare(strict_types=1);
 namespace Hryvinskyi\InvisibleCaptcha\Test\Unit\Model\Webapi;
 
 use Hryvinskyi\InvisibleCaptcha\Api\ConfigInterface;
+use Hryvinskyi\InvisibleCaptcha\Api\Http\ClientIpResolverInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Provider\ProviderInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Provider\ProviderPoolInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Verification\VerificationRequestInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Verification\VerificationResultInterface;
 use Hryvinskyi\InvisibleCaptcha\Api\Verification\VerifierInterface;
 use Hryvinskyi\InvisibleCaptcha\Model\Webapi\TokenValidator;
-use Magento\Framework\HTTP\PhpEnvironment\RemoteAddress;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -27,28 +27,34 @@ class TokenValidatorTest extends TestCase
     private ProviderPoolInterface $providerPool;
     /** @var ConfigInterface&MockObject */
     private ConfigInterface $config;
-    /** @var RemoteAddress&MockObject */
-    private RemoteAddress $remoteAddress;
+    /** @var ClientIpResolverInterface&MockObject */
+    private ClientIpResolverInterface $clientIpResolver;
+    /** @var TokenValidator */
     private TokenValidator $validator;
 
-    // Captured fluent-setter calls on the verification request.
+    /** @var bool Whether the client IP was set on the verification request */
     private bool $remoteIpSet = false;
+    /** @var string|null The client IP set on the verification request */
     private ?string $capturedRemoteIp = null;
+    /** @var bool Whether the expected action was set on the verification request */
     private bool $actionSet = false;
+    /** @var string|null The expected action set on the verification request */
     private ?string $capturedAction = null;
+    /** @var bool Whether the score threshold was set on the verification request */
     private bool $thresholdSet = false;
+    /** @var float|null The score threshold set on the verification request */
     private ?float $capturedThreshold = null;
 
     protected function setUp(): void
     {
         $this->providerPool = $this->createMock(ProviderPoolInterface::class);
         $this->config = $this->createMock(ConfigInterface::class);
-        $this->remoteAddress = $this->createMock(RemoteAddress::class);
+        $this->clientIpResolver = $this->createMock(ClientIpResolverInterface::class);
 
         $this->validator = new TokenValidator(
             $this->providerPool,
             $this->config,
-            $this->remoteAddress
+            $this->clientIpResolver
         );
     }
 
@@ -61,7 +67,7 @@ class TokenValidatorTest extends TestCase
 
     public function testSetsActionAndThresholdForScoreBasedProviderAndReturnsVerifierResult(): void
     {
-        $this->remoteAddress->method('getRemoteAddress')->willReturn('203.0.113.7');
+        $this->clientIpResolver->method('resolve')->willReturn('203.0.113.7');
         $this->config->method('getFormScoreThreshold')->with(self::FORM_KEY)->willReturn(0.7);
 
         $request = $this->verificationRequest();
@@ -81,7 +87,7 @@ class TokenValidatorTest extends TestCase
 
     public function testSkipsActionAndThresholdForBinaryProviderAndPropagatesFailure(): void
     {
-        $this->remoteAddress->method('getRemoteAddress')->willReturn('198.51.100.4');
+        $this->clientIpResolver->method('resolve')->willReturn('198.51.100.4');
         // Binary (pass/fail) providers never consult the score threshold config.
         $this->config->expects($this->never())->method('getFormScoreThreshold');
 
@@ -97,7 +103,7 @@ class TokenValidatorTest extends TestCase
 
     public function testActionSetButThresholdSkippedWhenSupportsActionWithoutScore(): void
     {
-        $this->remoteAddress->method('getRemoteAddress')->willReturn('198.51.100.4');
+        $this->clientIpResolver->method('resolve')->willReturn('198.51.100.4');
         $this->config->expects($this->never())->method('getFormScoreThreshold');
 
         $request = $this->verificationRequest();
@@ -111,10 +117,9 @@ class TokenValidatorTest extends TestCase
         $this->assertFalse($this->thresholdSet);
     }
 
-    public function testFalseRemoteAddressIsNormalisedToNull(): void
+    public function testAnUnknownClientIpIsSentAsNone(): void
     {
-        // RemoteAddress::getRemoteAddress() returns false when unavailable.
-        $this->remoteAddress->method('getRemoteAddress')->willReturn(false);
+        $this->clientIpResolver->method('resolve')->willReturn('');
 
         $request = $this->verificationRequest();
         $provider = $this->provider($request, false, false, $this->verifier(true));
